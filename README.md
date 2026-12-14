@@ -26,6 +26,9 @@ Para un instrumento hipotético (rating, plazo, monto, instrumento, sector), mue
 2. **Diferencial de crédito por rating** (curva de spread por tier en el bucket).
 3. **Adecuación de capital** (RWA, capital requerido, con RW por Acuerdo 3-2016 SBP).
 4. **Provisión esperada** (EL = PD × LGD × EAD, con horizonte al plazo elegido).
+5. **Curva suavizada y descomposición del spread** (Nelson-Siegel sobre medianas observadas
+   de Latinex por tenor, para leer plazos intermedios; y spread = pérdida esperada + residual
+   de liquidez/técnica, con la misma PD y LGD del panel de provisión).
 
 Incluye resumen integrado (margen neto = yield − provisión − costo de capital),
 procedencia expandible de PD/LGD/RW, y sub-vista de sensibilidad con sliders
@@ -43,7 +46,11 @@ Motores nuevos:
   concentración ingresos, opacidad EEFF, SPV rollover, exposición spot).
 - `src/analytics/concentration.py` — recargo Pillar 2 SBP por concentración
   individual, de grupo económico y sectorial (composición multiplicativa).
-- Tests: 131 nuevos, todos verdes.
+- `src/analytics/curve_fit.py` — Nelson-Siegel (4 parámetros, rejilla en lambda + MCO
+  ponderado, sin scipy) sobre medianas observadas por tenor; descomposición del spread
+  en pérdida esperada y residual. Origen: comparación con la nota externa de curvas
+  archivada en `data/external/docs_usuario_2026-12-14/` (ver `analisis_comparativo.md`).
+- Tests: 190 en total, todos verdes.
 
 **Caso trabajado: MASPV Serie B (BBB-.pa, 10.25% × 18m).**
 Aparece como preset en la Calculadora (arranca en escala internacional).

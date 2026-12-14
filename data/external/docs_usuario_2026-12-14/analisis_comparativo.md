@@ -109,6 +109,14 @@ M1 (NSS) y M2 (spline) coinciden a dos decimales en todas las tablas. Un NSS de 
 
 No tomar: la prima por tamaño del cap. 8 (duplicaría lo que las medianas ya contienen) ni las curvas 0-3 años.
 
+### 5.1 Implementado (2026-12-14) y corrección a §3.3
+
+Los puntos 1 y 3 quedaron en la Calculadora como **Panel E** (`src/analytics/curve_fit.py`, `tests/test_curve_fit.py`). Se usó Nelson-Siegel de 4 parámetros, no Svensson de 6: con 5-8 puntos por tier, 6 parámetros interpolan y no suavizan.
+
+Al ajustar sobre los datos reales, la forma descrita en §3.3 como "joroba en 1-3 años" resultó ser otra cosa. Los puntos BBB(pan) por tenor forman un **diente de sierra** (0.5y 7.61%, 1.1y 6.89%, 1.8y 7.90%, 3.0y 6.98%, 4.1y 7.70%, 5.0y 7.38%), efecto de qué emisores operan en cada plazo. La curva suavizada es **prácticamente plana en 7.3-7.5% entre 1 y 5 años** (RMSE 40 pb). La conclusión de §3.3 se mantiene, con mejor medida: el documento subestima el tramo corto en BBB(pan) por unos 150-180 pb (curva ajustada 7.28% a 1 año y 7.43% a 2 años, contra 5.45% y 5.95%), y coincide a 5 años (7.37% contra 6.99%).
+
+Resultado del Panel E para BBB(pan) a 1.5 años, últimos 365 días, escala internacional: curva 7.37%, Tesoro Panamá 5.22%, spread 216 pb = 84 pb de pérdida esperada + 131 pb de residual.
+
 ## 6. Lectura para MASPV Serie B (BBB-(pan), 18 meses, USD 12.5 MM, 10.25%)
 
 | Referencia | Fair value a ~1.5 años | Exceso del cupón 10.25% |
@@ -117,6 +125,7 @@ No tomar: la prima por tamaño del cap. 8 (duplicaría lo que las medianas ya co
 | Documento, BB(pan) tramo 10-50 MM | 6.16-6.85% | ≈ +360 pb |
 | Latinex observado, BBB(pan) 1-2y | 6.96-7.90% | ≈ +240 pb |
 | Latinex observado, BB(pan)/NR 2y | 8.00% | ≈ +225 pb |
+| Curva ajustada BBB(pan) a 1.5 años (Panel E) | 7.37% | +288 pb |
 
 Ambos marcos coinciden en que el cupón está muy por encima de la curva de su calificación. El documento lo diría con más fuerza que nosotros, porque sus curvas son más bajas. Eso no cambia el veredicto de la Calculadora (margen neto 8.46% vs. hurdle 12% en escenario base internacional), pero sí lo refuerza desde un marco independiente. La reserva sigue siendo la misma: un cupón tan por encima de curva también puede señalar que el mercado no le cree la calificación.
 
