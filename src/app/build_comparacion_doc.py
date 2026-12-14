@@ -340,6 +340,86 @@ def fig4(tam, fits, nota):
     plt.close(fig)
 
 
+# --- Versiones angostas para pegar en el cuerpo de un correo ---------------------
+EMAIL_RC = {"font.size": 10.5, "xtick.labelsize": 10, "ytick.labelsize": 10}
+
+
+def _email_title(fig, title, y=0.985):
+    fig.text(0.012, y, title, fontsize=12, fontweight="bold", va="top", ha="left", color=INK)
+
+
+def correo_fig1(tam, fits):
+    """BBB y BB por tamaño de emisión (la gráfica del correo original) + Latinex."""
+    with plt.rc_context(EMAIL_RC):
+        fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.9), sharey=True)
+        fig.subplots_adjust(top=0.74, bottom=0.13, wspace=0.20, left=0.075, right=0.925)
+        tramos = [("usd_50mm_mas", "50+"), ("usd_10_50mm", "10-50"), ("usd_0_10mm", "0-10")]
+        for ax, rating in zip(axes, ["BBB(pan)", "BB(pan)"]):
+            d = tam[tam["calificacion"] == rating]
+            ends = []
+            for (col, lab), color in zip(tramos, BLUE_RAMP3):
+                ax.plot(d["tenor"], d[col], color=color)
+                ax.plot(d["tenor"].iloc[-1], d[col].iloc[-1], "o", color=color, ms=6, mec="white", mew=1.5)
+                ax.text(5.13, d[col].iloc[-1], lab, va="center", ha="left", fontsize=9.5)
+                ends.append(d[col].iloc[-1])
+            pts, fit = fits[RATING_TO_TIER[rating]]
+            p = pts[(pts["tenor"] >= 0.9) & (pts["tenor"] <= 5.6)]
+            ax.scatter(p["tenor"], p["ytm"] * 100, s=(16 + 2.6 * np.sqrt(p["n"])).clip(upper=120),
+                       color=ORANGE, alpha=0.5, edgecolor="white", linewidth=1.2, zorder=3)
+            x, y = curve_xy(fit)
+            ax.plot(x, y, color=ORANGE, lw=2.4, zorder=4)
+            ax.plot(x[-1], y[-1], "o", color=ORANGE, ms=6, mec="white", mew=1.5, zorder=5)
+            yy = y[-1]
+            for e in sorted(ends):
+                if abs(yy - e) < 0.27:
+                    yy = e + 0.29 if yy >= e else e - 0.29
+            end_label(ax, 5.0, y[-1], "Latinex", dy=yy - y[-1], size=9.5)
+            ax.set_title(rating, loc="left", fontsize=11, color=INK, pad=6, fontweight="bold")
+            style_axes(ax, (5.0, 9.6), xmax=6.1)
+            ax.tick_params(labelleft=True)
+        handles = [Line2D([], [], color=BLUE_RAMP3[1], lw=2, label="Documento, por tamaño de emisión (USD MM)"),
+                   Line2D([], [], color=ORANGE, lw=2.4, marker="o", ms=6, mec="white", mew=1.2,
+                          label="Latinex, operaciones reales")]
+        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.005, 0.915), frameon=False, ncol=2,
+                   fontsize=9.5, columnspacing=1.8, handlelength=1.8)
+        _email_title(fig, "Panamá BBB y BB local: curvas del documento y mercado real")
+        fig.savefig(OUT_DIR / "correo_fig1_tamano.png")
+        plt.close(fig)
+
+
+def correo_fig2(cur, fits):
+    """Por calificación: curva base del documento, Latinex y Tesoro Panamá."""
+    with plt.rc_context(EMAIL_RC):
+        ratings = RATINGS[1:]
+        fig, axes = plt.subplots(1, 4, figsize=(7.2, 3.3), sharey=True)
+        fig.subplots_adjust(top=0.70, bottom=0.15, wspace=0.10, left=0.075, right=0.99)
+        _, fit_g = fits["TESORO"]
+        xg, yg = curve_xy(fit_g)
+        for ax, rating in zip(axes, ratings):
+            d = cur[cur["calificacion"] == rating]
+            ax.plot(xg, yg, color=NEUTRAL, lw=1.5)
+            ax.plot(d["tenor"], d["central"], color=BLUE)
+            pts, fit = fits[RATING_TO_TIER[rating]]
+            p = pts[(pts["tenor"] >= 0.9) & (pts["tenor"] <= 5.6)]
+            ax.scatter(p["tenor"], p["ytm"] * 100, s=(14 + 2.2 * np.sqrt(p["n"])).clip(upper=90),
+                       color=ORANGE, alpha=0.5, edgecolor="white", linewidth=1.0, zorder=3)
+            x, y = curve_xy(fit)
+            ax.plot(x, y, color=ORANGE, lw=2.4, zorder=4)
+            ax.set_title(rating, loc="left", fontsize=10.5, color=INK, pad=5, fontweight="bold")
+            style_axes(ax, (4.8, 9.2), xlabel=False, xmax=5.7)
+            ax.set_xticks([1, 3, 5])
+        fig.text(0.53, 0.02, "Plazo (años)", ha="center", va="bottom", fontsize=10, color=INK2)
+        handles = [Line2D([], [], color=BLUE, lw=2, label="Documento, curva base"),
+                   Line2D([], [], color=ORANGE, lw=2.4, marker="o", ms=6, mec="white", mew=1.2,
+                          label="Latinex, operaciones reales"),
+                   Line2D([], [], color=NEUTRAL, lw=1.5, label="Tesoro Panamá local")]
+        fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.005, 0.90), frameon=False, ncol=3,
+                   fontsize=9.5, columnspacing=1.6, handlelength=1.8)
+        _email_title(fig, "Por calificación: documento frente a mercado real")
+        fig.savefig(OUT_DIR / "correo_fig2_calificacion.png")
+        plt.close(fig)
+
+
 # --- Tabla ---------------------------------------------------------------------
 def tabla(cur, fits) -> pd.DataFrame:
     rows = []
@@ -370,6 +450,8 @@ def main():
     fig2(cur, fits, nota)
     fig3(cur, fits, nota)
     fig4(tam, fits, nota)
+    correo_fig1(tam, fits)
+    correo_fig2(cur, fits)
     t = tabla(cur, fits)
     t.to_csv(DOC_DIR / "tabla_comparacion.csv", index=False)
     print(t.to_string(index=False))

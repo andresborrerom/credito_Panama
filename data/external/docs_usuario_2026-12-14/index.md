@@ -8,3 +8,4 @@
 | graficos/fig1..fig4 (*.png) | Las cuatro figuras de Panamá del documento con nuestros cálculos superpuestos. Se regeneran con `python -m src.app.build_comparacion_doc` | Elaborado en sesión Claude Code; Latinex al 2026-12-14, UST al 2026-12-11 | 2026-12-14 |
 | tabla_comparacion.csv | Documento vs. curva ajustada Latinex por calificación y plazo | Salida del script anterior | 2026-12-14 |
 | correo_comparacion.md | Texto del correo de comparación (coincidencias, diferencias, fuentes) | Elaborado en sesión Claude Code | 2026-12-14 |
+| correo_corto.md, correo_corto.html, graficos/correo_fig1..2 | Versión de 1 minuto del correo, respuesta al hilo "ETF (XCCC)" de Camilo Forero (CIO Grupo Mercantil), con dos gráficas para pegar en el cuerpo | Elaborado en sesión Claude Code | 2026-12-14 |
