@@ -39,6 +39,11 @@ from src.analytics.credit_adjustments import (  # noqa: E402
     compute_adjusted_credit,
 )
 from src.analytics.concentration import concentration_charge  # noqa: E402
+from src.analytics.curve_fit import (  # noqa: E402
+    fit_observed,
+    observed_points,
+    spread_decomposition,
+)
 
 st.set_page_config(page_title="Renta Fija Panamá", layout="wide", page_icon="📊")
 
@@ -659,6 +664,136 @@ with tab_calc:
 
     st.markdown("---")
 
+    # ---------- Panel E: Curva suavizada + descomposición del spread ----------
+    st.markdown("#### E. Curva suavizada y descomposición del spread")
+    st.caption(
+        "Nelson-Siegel ajustado sobre las medianas OBSERVADAS en Latinex por tenor "
+        "(no sobre anclas sintéticas). Sirve para leer un plazo intermedio, p. ej. 1.5 años, "
+        "sin depender del bucket. Usa todo el mercado en el rango de fechas del panel "
+        "lateral; ignora los demás filtros."
+    )
+    excl_proxy = st.checkbox(
+        "Excluir calificaciones asignadas por proxy sectorial",
+        value=True,
+        help="Las calificaciones '[sector-proxy]' se infieren del sector, no del emisor, "
+             "y son más ruidosas. Excluirlas deja sólo emisores con calificación propia.",
+    )
+    df_curve = trades[(trades["fecha_d"] >= fecha_ini) & (trades["fecha_d"] <= fecha_fin)]
+    pts_tier = observed_points(df_curve, tier=calc_tier, exclude_sector_proxy=excl_proxy)
+    pts_gov = observed_points(df_curve, tesoro=True)
+    fit_tier = fit_observed(pts_tier)
+    fit_gov = fit_observed(pts_gov)
+    fit_tier_y = None   # yield ajustado del tier al plazo (se reutiliza más abajo)
+    fit_gov_y = None
+
+    pe1, pe2 = st.columns([1.35, 1])
+    with pe1:
+        fig_fit = go.Figure()
+        for pts, fit, nombre, color in [
+            (pts_gov, fit_gov, "Tesoro Panamá", "#1f77b4"),
+            (pts_tier, fit_tier, f"{calc_tier} corporativo", "#d62728"),
+        ]:
+            if not pts.empty:
+                fig_fit.add_trace(go.Scatter(
+                    x=pts["tenor"], y=pts["ytm"] * 100, mode="markers", name=f"{nombre} · mediana",
+                    marker=dict(color=color, size=(6 + 2.2 * pts["n"] ** 0.33).clip(upper=22),
+                                opacity=0.55, line=dict(color=color, width=1)),
+                    customdata=pts["n"],
+                    hovertemplate="%{x:.2f} años · %{y:.2f}% · n=%{customdata}<extra>" + nombre + "</extra>",
+                ))
+            if fit is not None:
+                grid = [fit.t_min + i * (fit.t_max - fit.t_min) / 60 for i in range(61)]
+                fig_fit.add_trace(go.Scatter(
+                    x=grid, y=fit.predict(grid) * 100, mode="lines", name=f"{nombre} · ajuste",
+                    line=dict(color=color, width=2.5),
+                    hovertemplate="%{x:.2f} años · %{y:.2f}%<extra>" + nombre + " (ajuste)</extra>",
+                ))
+        fig_fit.add_vline(x=calc_plazo, line_dash="dot", line_color="#555",
+                          annotation_text=f"{calc_plazo:g} años", annotation_position="top")
+        fig_fit.update_layout(
+            template="plotly_white", height=340,
+            margin=dict(l=10, r=10, t=30, b=10),
+            xaxis_title="Plazo residual (años)", yaxis_title="YTM (%)",
+            legend=dict(orientation="h", yanchor="top", y=-0.25, x=0),
+        )
+        st.plotly_chart(fig_fit, use_container_width=True)
+        st.caption("Tamaño del punto ∝ número de operaciones. La curva sólo se dibuja "
+                   "dentro del rango de plazos observado: no se extrapola.")
+
+    with pe2:
+        if fit_tier is None:
+            st.warning(
+                f"No hay suficientes puntos observados para ajustar {calc_tier} "
+                f"({len(pts_tier)} tenores con ≥5 operaciones; se requieren 3). "
+                "Amplía el rango de fechas o incluye el proxy sectorial."
+            )
+        elif not fit_tier.in_range(calc_plazo):
+            st.warning(
+                f"El plazo {calc_plazo:g} años está fuera del rango observado para {calc_tier} "
+                f"({fit_tier.t_min:.1f}–{fit_tier.t_max:.1f} años). No se extrapola."
+            )
+        else:
+            fit_tier_y = float(fit_tier.predict(calc_plazo))
+            st.metric(
+                f"Yield de curva {calc_tier} a {calc_plazo:g} años", f"{fit_tier_y*100:.2f}%",
+                help=f"Nelson-Siegel sobre {fit_tier.n_points} tenores observados. "
+                     f"Error de ajuste (RMSE): {fit_tier.rmse*1e4:.0f} pb. "
+                     + ("Con 3 puntos el ajuste es interpolación exacta, no suavizado."
+                        if fit_tier.exact else ""),
+            )
+            if fit_gov is not None and fit_gov.in_range(calc_plazo):
+                fit_gov_y = float(fit_gov.predict(calc_plazo))
+                st.metric(f"Tesoro Panamá a {calc_plazo:g} años", f"{fit_gov_y*100:.2f}%",
+                          help=f"Mismo ajuste sobre {fit_gov.n_points} tenores del Tesoro. "
+                               f"RMSE: {fit_gov.rmse*1e4:.0f} pb.")
+            if fit_tier.rmse * 1e4 > 30:
+                st.caption(
+                    f"⚠️ Dispersión alta entre tenores (RMSE {fit_tier.rmse*1e4:.0f} pb): "
+                    "los puntos observados forman un diente de sierra por composición de "
+                    "emisores. Lee la curva como nivel central, no como precio exacto."
+                )
+
+    # Descomposición: spread de curva al plazo (si hay) o spread mediano del bucket
+    _lgd_calc = LGD_BY_INSTRUMENT.get(calc_instrumento, LGD_BY_INSTRUMENT["DEFAULT"])["lgd"]
+    _pd_calc = _pd_tbl[calc_tier]["pd_1y"]
+    if fit_tier_y is not None and fit_gov_y is not None:
+        _spread_dec = (fit_tier_y - fit_gov_y) * 1e4
+        _spread_src = f"curva ajustada {calc_tier} − Tesoro a {calc_plazo:g} años"
+    elif not pd.isna(spread_obs):
+        _spread_dec = float(spread_obs)
+        _spread_src = f"spread mediano observado del bucket {calc_bucket} (Panel A)"
+    else:
+        _spread_dec = None
+    if _spread_dec is not None:
+        dec = spread_decomposition(_spread_dec, _pd_calc, _lgd_calc, calc_plazo)
+        d1, d2, d3 = st.columns(3)
+        d1.metric("Spread sobre Tesoro", f"{dec.spread_total_bp:,.0f} pb", help=f"Fuente: {_spread_src}.")
+        d2.metric(
+            "Compensa pérdida esperada", f"{dec.perdida_esperada_bp:,.0f} pb",
+            help=f"−ln(1−PD) × LGD, con PD {_pd_calc*100:.2f}% (escala {calc_escala}) y "
+                 f"LGD {_lgd_calc*100:.0f}%. Misma PD y LGD del Panel D.",
+        )
+        d3.metric(
+            "Residual: liquidez y técnica", f"{dec.residual_bp:,.0f} pb",
+            delta=(f"spread = {dec.multiplo_cobertura:.1f}× la pérdida esperada"
+                   if dec.perdida_esperada_bp > 0 else None),
+            delta_color="off",
+        )
+        if not dec.cubre_perdida_esperada:
+            st.error(
+                f"El spread de mercado ({dec.spread_total_bp:,.0f} pb) NO cubre la pérdida "
+                f"esperada ({dec.perdida_esperada_bp:,.0f} pb) con la PD de escala {calc_escala}. "
+                "O el mercado valora este riesgo como mejor que la tabla de PD, o el papel "
+                "está caro."
+            )
+        st.caption(
+            "El residual no es ganancia libre: paga la iliquidez de series pequeñas, la técnica "
+            "de oferta/demanda y el riesgo de que la calificación sea optimista. Tampoco "
+            "descuenta el costo de capital, que se resta en el Resumen integrado."
+        )
+
+    st.markdown("---")
+
     # ---------- Resumen: Yield vs Costo integrado ----------
     st.markdown("#### 📊 Resumen integrado")
     # yield observado - LO EL "amortizado por año" (aproximación)
@@ -949,6 +1084,26 @@ Fuente: {cap_res.rw_source if cap_res else '—'}
         step=0.05,
     )
     yield_deal = yield_override_pct / 100
+    if fit_tier_y is not None:
+        _exceso_bp = (yield_deal - fit_tier_y) * 1e4
+        _txt = (
+            f"**Deal vs curva (Panel E):** el yield del deal ({yield_deal*100:.2f}%) está "
+            f"**{_exceso_bp:+,.0f} pb** respecto de la curva ajustada {calc_tier} a "
+            f"{calc_plazo:g} años ({fit_tier_y*100:.2f}%)."
+        )
+        if fit_gov_y is not None:
+            _dec_deal = spread_decomposition(
+                (yield_deal - fit_gov_y) * 1e4, _pd_calc, _lgd_calc, calc_plazo
+            )
+            _txt += (
+                f" Sobre Tesoro paga {_dec_deal.spread_total_bp:,.0f} pb: "
+                f"{_dec_deal.perdida_esperada_bp:,.0f} pb de pérdida esperada (PD base) y "
+                f"{_dec_deal.residual_bp:,.0f} pb de residual."
+            )
+        if _exceso_bp > 150:
+            _txt += (" Un exceso de este tamaño también puede indicar que el mercado no le "
+                     "cree la calificación.")
+        st.caption(_txt)
 
     ingreso_bruto_horizon = calc_ead * yield_deal * calc_plazo
     provision_ajustada_horizon = adj.el_ajustada
